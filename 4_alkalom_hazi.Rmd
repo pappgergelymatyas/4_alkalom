@@ -3,3 +3,50 @@ title: "4_alkalom_hazi"
 output: html_document
 ---
 
+### GitHub setup
+```{r}
+usethis::use_git() # inicializál egy git repository-t
+usethis::use_readme_md() # létrehoz egy README.md-t
+usethis::use_github(protocol = "ssh") # létrehoz egy GitHub repository-t és összekapcsolja a helyi repository-val
+
+# első commit (RStudio Git panelen): Git panel (jobb felül) → jelöld a fájl(oka)t → Commit → üzenet: “Initial commit”.
+# ssh -T git@github.com  -> # console-ban kell lefuttatni tesztként
+
+usethis::proj_get()  # ellenőrzi, hogy valóban az aktív projektben vagyunk-e
+
+# 1. Ha még nincs origin (nem kötötted GitHubhoz)
+#       R Console (nem a Terminal):
+#        usethis::use_github(protocol = "ssh")
+#       Ez létrehozza a GitHub repót, beállítja az origin-t és azonnal pushol.
+# 2. Hol találod a Push gombot / mit látsz?
+#        RStudio jobb felső sarok → Git panel.
+#        Gombok: Commit, Pull, Push, History, More.
+#      Ha a Push gomb szürke:
+#        nincs origin → állítsd be (1. pont),
+#        vagy nincs commit → már van, tehát akkor inkább origin hiányzik.
+
+system("git rev-parse --show-toplevel")   # repo gyökérmappa
+system("git status --porcelain")          # mi változott, mi untracked
+system("git check-ignore -v * -n")        # mit ignorál a .gitignore (ha üres, oké)
+
+```
+
+### Library
+```{r}
+library(svglite)
+library(tidyverse)
+library(scales)
+library(xtable)
+library(modelsummary)
+library(modeldata)
+library(ggthemes)
+library(ggrepel)
+```
+
+### Data
+```{r}
+# install.packages(c("data.table", "vroom", "arrow", "duckdb", "DBI"))
+library(data.table)
+data.table::setDTthreads(parallel::detectCores())
+gravity <- fread("D:/Rajk/III/III. Öko I/1_alkalom/1_alkalom_hazi/gravity/Gravity_V202211.csv")
+```
