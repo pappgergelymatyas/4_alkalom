@@ -25,6 +25,7 @@ usethis::proj_get()  # ellenőrzi, hogy valóban az aktív projektben vagyunk-e
 #        nincs origin → állítsd be (1. pont),
 #        vagy nincs commit → már van, tehát akkor inkább origin hiányzik.
 
+
 system("git rev-parse --show-toplevel")   # repo gyökérmappa
 system("git status --porcelain")          # mi változott, mi untracked
 system("git check-ignore -v * -n")        # mit ignorál a .gitignore (ha üres, oké)
