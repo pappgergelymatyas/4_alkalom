@@ -5,31 +5,30 @@ output: html_document
 
 ### GitHub setup
 ```{r}
-usethis::use_git() # inicializál egy git repository-t
-usethis::use_readme_md() # létrehoz egy README.md-t
-usethis::use_github(protocol = "ssh") # létrehoz egy GitHub repository-t és összekapcsolja a helyi repository-val
-
-# első commit (RStudio Git panelen): Git panel (jobb felül) → jelöld a fájl(oka)t → Commit → üzenet: “Initial commit”.
-# ssh -T git@github.com  -> # console-ban kell lefuttatni tesztként
-
-usethis::proj_get()  # ellenőrzi, hogy valóban az aktív projektben vagyunk-e
-
-# 1. Ha még nincs origin (nem kötötted GitHubhoz)
-#       R Console (nem a Terminal):
-#        usethis::use_github(protocol = "ssh")
-#       Ez létrehozza a GitHub repót, beállítja az origin-t és azonnal pushol.
-# 2. Hol találod a Push gombot / mit látsz?
-#        RStudio jobb felső sarok → Git panel.
-#        Gombok: Commit, Pull, Push, History, More.
-#      Ha a Push gomb szürke:
-#        nincs origin → állítsd be (1. pont),
-#        vagy nincs commit → már van, tehát akkor inkább origin hiányzik.
-
-
-system("git rev-parse --show-toplevel")   # repo gyökérmappa
-system("git status --porcelain")          # mi változott, mi untracked
-system("git check-ignore -v * -n")        # mit ignorál a .gitignore (ha üres, oké)
-
+# usethis::use_git() # inicializál egy git repository-t
+# usethis::use_readme_md() # létrehoz egy README.md-t
+# usethis::use_github(protocol = "ssh") # létrehoz egy GitHub repository-t és összekapcsolja a helyi repository-val
+# 
+# # első commit (RStudio Git panelen): Git panel (jobb felül) → jelöld a fájl(oka)t → Commit → üzenet: “Initial commit”.
+# # ssh -T git@github.com  -> # console-ban kell lefuttatni tesztként
+# 
+# usethis::proj_get()  # ellenőrzi, hogy valóban az aktív projektben vagyunk-e
+# 
+# # 1. Ha még nincs origin (nem kötötted GitHubhoz)
+# #       R Console (nem a Terminal):
+# #        usethis::use_github(protocol = "ssh")
+# #       Ez létrehozza a GitHub repót, beállítja az origin-t és azonnal pushol.
+# # 2. Hol találod a Push gombot / mit látsz?
+# #        RStudio jobb felső sarok → Git panel.
+# #        Gombok: Commit, Pull, Push, History, More.
+# #      Ha a Push gomb szürke:
+# #        nincs origin → állítsd be (1. pont),
+# #        vagy nincs commit → már van, tehát akkor inkább origin hiányzik.
+# 
+# 
+# system("git rev-parse --show-toplevel")   # repo gyökérmappa
+# system("git status --porcelain")          # mi változott, mi untracked
+# system("git check-ignore -v * -n")        # mit ignorál a .gitignore (ha üres, oké)
 ```
 
 ### Library
@@ -49,5 +48,238 @@ library(ggrepel)
 # install.packages(c("data.table", "vroom", "arrow", "duckdb", "DBI"))
 library(data.table)
 data.table::setDTthreads(parallel::detectCores())
-gravity <- fread("D:/Rajk/III/III. Öko I/1_alkalom/1_alkalom_hazi/gravity/Gravity_V202211.csv")
+gravity <- fread("D:/Rajk/III/III. Öko I/Gravity_V202211.csv")
 ```
+
+### Változó ellenőrzése
+```{r}
+sum(is.na(gravity$scaled_sci_2021))
+
+uniq_o <- gravity %>%
+  filter(!is.na(scaled_sci_2021)) %>%
+  distinct(country_id_o) %>%
+  arrange(country_id_o)
+uniq_o
+```
+```{r}
+
+```
+
+### V4 táblázat
+```{r}
+v4_ids  <- c("HUN", "CZE", "SVK", "POL")
+omm_ids <- c("AUT","SVN","HRV","BIH","UKR","ROU","SRB")
+
+safemax <- function(x) if (all(is.na(x))) NA_real_ else max(x, na.rm = TRUE)
+
+y_imf <- gravity %>%
+  filter(year <= 2021, country_id_d %in% v4_ids) %>%
+  group_by(year) %>% summarise(nm = sum(!is.na(tradeflow_imf_o)), .groups = "drop") %>%
+  filter(nm > 0) %>% summarise(y = if (n() == 0) NA_integer_ else max(year)) %>% pull(y)
+
+if (!is.na(y_imf)) {
+  V4 <- gravity %>%
+    filter(year == y_imf, country_id_d %in% v4_ids) %>%
+    group_by(country_id_o) %>%
+    summarise(
+      tradeflow_imf_v4 = sum(tradeflow_imf_o, na.rm = TRUE),
+      gdp_ppp_o        = safemax(gdp_ppp_o),            # ORSZÁG SAJÁT (origin) PPP‑GDP-je
+      scaled_sci_2021  = safemax(scaled_sci_2021),
+      .groups = "drop"
+    ) %>%
+    mutate(
+      trade_gdp = ifelse(gdp_ppp_o > 0 & is.finite(tradeflow_imf_v4 / gdp_ppp_o),
+                         tradeflow_imf_v4 / gdp_ppp_o, NA_real_),
+      omm = as.integer(country_id_o %in% omm_ids),
+      rest_of_world = as.integer(!(country_id_o %in% c(v4_ids, omm_ids)))
+    ) %>%
+    arrange(desc(tradeflow_imf_v4)) %>%
+    filter(tradeflow_imf_v4 > 100000)
+} else {
+  V4 <- tibble(
+    country_id_o = character(0),
+    tradeflow_imf_v4 = double(0),
+    gdp_ppp_o = double(0),
+    scaled_sci_2021 = double(0),
+    trade_gdp = double(0),
+    omm = integer(0),
+    rest_of_world = integer(0)
+  )
+}
+V4
+```
+
+
+### Ábra
+```{r}
+plot_df <- V4 %>%
+  mutate(group = dplyr::case_when(
+    omm == 1 ~ "OMM",
+    rest_of_world == 1 ~ "Rest of world",
+    TRUE ~ NA_character_
+  )) %>%
+  filter(!is.na(group)) %>%
+  # Log‑skálához csak pozitív értékek maradhatnak
+  filter(trade_gdp > 0, scaled_sci_2021 > 0)
+
+# X: a saját GDP PPP aránya → százalékként feliratozzuk (trade_gdp marad arányban 0–1 között)
+p <- ggplot(plot_df, aes(x = trade_gdp, y = scaled_sci_2021, color = group)) +
+  geom_point(alpha = 0.8) +
+  geom_text_repel(aes(label = country_id_o), size = 3, alpha = 0.9,
+                  max.overlaps = Inf, segment.color = NA, show.legend = FALSE) +
+  scale_x_log10(labels = label_percent(accuracy = 0.1)) +  # százalékos címkék log‑skálán
+  scale_y_log10() +
+  scale_color_manual(values = c("OMM" = "red", "Rest of world" = "blue")) +
+  labs(x = "A V4 országokkal folytatott kereskedelem a saját GDP PPP %-ában (log10)",
+       y = "Social Connectedness Index (log10)",
+       color = "Csoport",
+       title = "Kereskedelem (GDP PPP %-a) vs. SCI – OMM (piros) és világ többi része (kék)") +
+  theme_minimal()
+
+print(p)
+```
+
+
+### Dummy
+```{r}
+V4 <- V4 %>%
+  dplyr::mutate(large_trade = as.integer(trade_gdp >= 0.01))
+```
+
+### Kétmintás t-teszt
+```{r}
+# 1) Csoportváltozó előállítása, ha még nincs külön meződ
+V4_analysis <- V4 %>%
+  mutate(group = dplyr::case_when(
+    omm == 1 ~ "OMM",
+    rest_of_world == 1 ~ "Rest of world",
+    TRUE ~ NA_character_
+  )) %>%
+  filter(!is.na(group))
+
+# 2) Arány (dummy átlaga) csoportonként
+prop_by_group <- V4_analysis %>%
+  group_by(group) %>%
+  summarise(
+    n = n(),
+    mean_large = mean(large_trade, na.rm = TRUE),  # ez az arány
+    .groups = "drop"
+  )
+
+# 3) Kétmintás t-teszt a dummy átlagokra (arányokra): OMM vs RoW
+#    H0: a két arány (átlag) egyenlő; H1: nem egyenlő
+# Megjegyzés: t-teszt működik, de arányokra gyakran prop.test is szokás.
+
+if (length(unique(V4_analysis$group)) == 2) {
+  t_res <- t.test(large_trade ~ group, data = V4_analysis, var.equal = FALSE)
+  t_tidy <- broom::tidy(t_res)
+} else {
+  t_res <- NULL
+  t_tidy <- NULL
+}
+
+# Eredmények:
+# - prop_by_group: mintaelemszám és arány csoportonként
+# - t_res (és t_tidy): t-teszt eredménye a két arány egyenlőségére
+```
+
+### Robosztusság-vizsgálat - táblázat
+```{r}
+v4_ids  <- c("HUN", "CZE", "SVK", "POL")
+# EU27 ISO3 (2020–): AUT, BEL, BGR, HRV, CYP, CZE, DNK, EST, FIN, FRA, DEU, GRC,
+# HUN, IRL, ITA, LVA, LTU, LUX, MLT, NLD, POL, PRT, ROU, SVK, SVN, ESP, SWE
+# (UK nem EU-tag.)
+eu_ids <- c(
+  "AUT","BEL","BGR","HRV","CYP","CZE","DNK","EST","FIN","FRA",
+  "DEU","GRC","HUN","IRL","ITA","LVA","LTU","LUX","MLT","NLD",
+  "POL","PRT","ROU","SVK","SVN","ESP","SWE"
+)
+
+safemax <- function(x) if (all(is.na(x))) NA_real_ else max(x, na.rm = TRUE)
+
+y_imf <- gravity %>%
+  filter(year <= 2021, country_id_d %in% v4_ids) %>%
+  group_by(year) %>% summarise(nm = sum(!is.na(tradeflow_imf_o)), .groups = "drop") %>%
+  filter(nm > 0) %>% summarise(y = if (n() == 0) NA_integer_ else max(year)) %>% pull(y)
+
+if (!is.na(y_imf)) {
+  V4_v2 <- gravity %>%
+    filter(year == y_imf, country_id_d %in% v4_ids) %>%
+    group_by(country_id_o) %>%
+    summarise(
+      tradeflow_imf_v4 = sum(tradeflow_imf_o, na.rm = TRUE),
+      gdp_ppp_o        = safemax(gdp_ppp_o),
+      scaled_sci_2021  = safemax(scaled_sci_2021),
+      .groups = "drop"
+    ) %>%
+    mutate(
+      trade_gdp = ifelse(gdp_ppp_o > 0 & is.finite(tradeflow_imf_v4 / gdp_ppp_o),
+                         tradeflow_imf_v4 / gdp_ppp_o, NA_real_),
+      eu = as.integer(country_id_o %in% eu_ids),
+      rest_of_world = as.integer(!(country_id_o %in% c(v4_ids, eu_ids)))
+    ) %>%
+    arrange(desc(tradeflow_imf_v4)) %>%
+    filter(tradeflow_imf_v4 > 100000)
+} else {
+  V4_v2 <- tibble(
+    country_id_o = character(0),
+    tradeflow_imf_v4 = double(0),
+    gdp_ppp_o = double(0),
+    scaled_sci_2021 = double(0),
+    trade_gdp = double(0),
+    eu = integer(0),
+    rest_of_world = integer(0)
+  )
+}
+```
+
+### Robosztusság-vizsgálat
+```{r}
+# 0) Dummy definiálása a V4_v2 táblában: trade_gdp küszöb (>= 0.01)
+V4_v2 <- V4_v2 %>%
+  mutate(large_trade = as.integer(trade_gdp >= 0.01))
+
+# 1) Csoportváltozó: EU27 vs Rest of world
+V4_v2_analysis <- V4_v2 %>%
+  mutate(group = dplyr::case_when(
+    eu == 1 ~ "EU27",
+    rest_of_world == 1 ~ "Rest of world",
+    TRUE ~ NA_character_
+  )) %>%
+  filter(!is.na(group))
+
+# 2) Arány (dummy átlaga) csoportonként
+prop_by_group_v2 <- V4_v2_analysis %>%
+  group_by(group) %>%
+  summarise(
+    n = n(),
+    mean_large = mean(large_trade, na.rm = TRUE),  # ez az arány
+    .groups = "drop"
+  )
+
+# 3) Kétmintás t‑teszt a dummy átlagokra (arányokra): EU27 vs RoW
+#    H0: a két arány (átlag) egyenlő; H1: nem egyenlő
+if (length(unique(V4_v2_analysis$group)) == 2) {
+  t_res_v2 <- t.test(large_trade ~ group, data = V4_v2_analysis, var.equal = FALSE)
+  t_tidy_v2 <- broom::tidy(t_res_v2)
+} else {
+  t_res_v2 <- NULL
+  t_tidy_v2 <- NULL
+}
+
+# 4) (Opcionális) prop.test – a két arány klasszikus tesztje
+if (nrow(prop_by_group_v2) == 2) {
+  x_v2 <- prop_by_group_v2$mean_large * prop_by_group_v2$n
+  n_v2 <- prop_by_group_v2$n
+  prop_test_v2 <- prop.test(x = round(x_v2), n = n_v2, correct = FALSE)
+} else {
+  prop_test_v2 <- NULL
+}
+
+# Eredmények megtekintése:
+print(prop_by_group_v2)
+print(t_res_v2)
+print(t_tidy_v2)
+print(prop_test_v2)
+```
+
